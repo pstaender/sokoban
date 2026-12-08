@@ -113,7 +113,7 @@ fn parse_args() -> Result<Options, String> {
 fn load_levels(file: Option<PathBuf>) -> Result<(String, Vec<Level>), String> {
     let candidates = match file {
         Some(f) => vec![f],
-        None => vec!["levels.sok".into(), "../levels.sok".into()],
+        None => vec!["levels.sok".into(), "./levels.sok".into()],
     };
     let Some(path) = candidates.iter().find(|p| p.is_file()) else {
         return Err(format!("LEVEL FILE NOT FOUND: {}", candidates[0].display()));
