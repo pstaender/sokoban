@@ -4,6 +4,16 @@
 
 <img width="1392" height="944" alt="Bildschirmfoto 2026-12-08 um 21 33 37" src="https://github.com/user-attachments/assets/68662e6f-2e8f-4c5a-9477-4f1ff79dab90" />
 
+## Build a standalone executable
+
+```sh
+./build.sh                          # embeds levels.sok and boxworks.cfg
+./build.sh my-levels.sok my.cfg     # embeds other files
+./build.sh -- --target x86_64-apple-darwin   # extra cargo arguments after --
+```
+
+The result is `dist/boxworks`, which runs without any other files. A level file named on the command line still replaces the built-in levels, and a `boxworks.cfg` in the folder the game runs from replaces the built-in settings. The options screen saves to that file.
+
 ## Hint
 
 For educational purpose only.

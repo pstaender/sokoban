@@ -273,19 +273,28 @@ impl Settings {
         out
     }
 
-    /// Loads `path`; a missing file gives the defaults.
-    pub fn load(path: &Path) -> Settings {
-        let Ok(text) = std::fs::read_to_string(path) else { return Settings::default() };
+    /// Loads `path`; a missing file gives `fallback` (settings baked into the executable), else the defaults.
+    pub fn load(path: &Path, fallback: Option<&str>) -> Settings {
+        let (text, source) = match std::fs::read_to_string(path) {
+            Ok(text) => (text, path.display().to_string()),
+            Err(_) => match fallback {
+                Some(text) => (text.to_string(), "built-in settings".to_string()),
+                None => return Settings::default(),
+            },
+        };
         let (settings, problems) = Settings::parse(&text);
         for p in problems {
-            eprintln!("boxworks: {}: {p}", path.display());
+            eprintln!("boxworks: {source}: {p}");
         }
         settings
     }
 
     /// Like [`Settings::load`] without reporting problems.
-    pub fn load_quiet(path: &Path) -> Settings {
-        std::fs::read_to_string(path).map(|t| Settings::parse(&t).0).unwrap_or_default()
+    pub fn load_quiet(path: &Path, fallback: Option<&str>) -> Settings {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Settings::parse(&text).0,
+            Err(_) => fallback.map(|t| Settings::parse(t).0).unwrap_or_default(),
+        }
     }
 
     pub fn save(&self, path: &Path) {
