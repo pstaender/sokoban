@@ -55,6 +55,13 @@ fn window_conf() -> Conf {
         window_height: 800,
         high_dpi: false,
         icon: Some(window_icon()),
+        platform: macroquad::miniquad::conf::Platform {
+            // On Linux use Wayland where it runs, and X11 (including XWayland) otherwise.
+            linux_backend: macroquad::miniquad::conf::LinuxBackend::WaylandWithX11Fallback,
+            // The Wayland app id and X11 WM_CLASS, which desktops match to a .desktop file.
+            linux_wm_class: "boxworks",
+            ..Default::default()
+        },
         ..Default::default()
     }
 }
