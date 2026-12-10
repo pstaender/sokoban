@@ -1,5 +1,9 @@
 ## Sokoban
 
+<img width="320" height="320" alt="icon" src="https://github.com/user-attachments/assets/e384e922-a00f-44cc-b0ff-9eb6ff4d6d83" />
+
+## Screenshots
+
 <img width="1392" height="944" alt="Bildschirmfoto 2026-12-08 um 21 33 58" src="https://github.com/user-attachments/assets/bb7f19ba-6f06-431a-afb5-d5431b00973a" />
 
 <img width="1392" height="944" alt="Bildschirmfoto 2026-12-08 um 21 33 37" src="https://github.com/user-attachments/assets/68662e6f-2e8f-4c5a-9477-4f1ff79dab90" />
