@@ -8,6 +8,10 @@
 
 <img width="1392" height="944" alt="Bildschirmfoto 2026-12-08 um 21 33 37" src="https://github.com/user-attachments/assets/68662e6f-2e8f-4c5a-9477-4f1ff79dab90" />
 
+## Level files
+
+Choose **LOAD LEVELS** on the title screen to open another level collection (`.sok`, `.txt` or `.xsb`) without restarting. Up/down picks an entry, Enter opens a folder or loads a file, Left goes to the parent folder and Esc goes back. A level file can also be named on the command line: `boxworks my-levels.sok`.
+
 ## Build a standalone executable
 
 ```sh
