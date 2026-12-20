@@ -174,6 +174,8 @@ fn load_levels(file: Option<PathBuf>) -> Result<(String, Vec<Level>, Option<Path
 /// Seconds without a move before the worker stands still again.
 /// Longer than the 0.25 s key-repeat delay, so held keys keep the walk going.
 const IDLE_AFTER: f32 = 0.3;
+/// How long each frame of the worker's stride lasts, walking, pushing or straining: 10 frames a second.
+const STRIDE_FRAME: f32 = 1.0 / 10.0;
 
 /// Direction actions with typematic repeat while held.
 #[derive(Default)]
@@ -233,6 +235,8 @@ struct App {
     /// The direction key that last ran into a wall or a stuck crate: while it stays held,
     /// the worker keeps straining against it.
     straining: Option<Action>,
+    /// How long the worker has been on the move, for the stride; zero while standing.
+    stride_time: f32,
     sprites: Sprites,
     sounds: Option<Sounds>,
     settings: Settings,
@@ -590,11 +594,15 @@ impl App {
         if input.pressed(Action::Sound) {
             self.sound_on = !self.sound_on;
         }
-        let Some(game) = self.game.as_mut() else { return };
+        if self.game.is_none() {
+            return;
+        }
         self.since_step += dt;
         if self.straining.is_some_and(|a| !input.held(a)) {
             self.straining = None;
         }
+        self.stride_time = if self.on_the_move() { self.stride_time + dt } else { 0.0 };
+        let Some(game) = self.game.as_mut() else { return };
         if input.pressed(Action::Restart) {
             game.restart();
             self.elapsed = 0.0;
@@ -934,20 +942,25 @@ impl App {
         }
     }
 
-    /// Leaning into a crate after a push or while straining against something that won't move,
-    /// alternating steps while walking, standing once the keys have been still for a moment.
+    /// Whether the worker is walking, pushing or straining against something that won't move.
+    fn on_the_move(&self) -> bool {
+        self.straining.is_some() || self.since_step < IDLE_AFTER
+    }
+
+    /// Striding while walking, leaning in while pushing or straining against something that
+    /// won't move, standing once the keys have been still for a moment.
     fn pose(&self) -> Pose {
-        let Some(g) = &self.game else { return Pose::Stand };
-        if self.straining.is_some() {
-            return Pose::Push;
-        }
-        if self.since_step >= IDLE_AFTER {
+        if self.game.is_none() {
             return Pose::Stand;
         }
-        match self.last_step {
-            Step::Pushed => Pose::Push,
-            _ if g.moves % 2 == 1 => Pose::StepA,
-            _ => Pose::StepB,
+        if !self.on_the_move() {
+            return Pose::Stand;
+        }
+        let frame = (self.stride_time / STRIDE_FRAME) as usize;
+        if self.straining.is_some() || self.last_step == Step::Pushed {
+            Pose::Push(frame)
+        } else {
+            Pose::Walk(frame)
         }
     }
 
@@ -992,7 +1005,7 @@ impl App {
             }
             if g.player() == i {
                 let pose = self.pose();
-                let lean = if pose == Pose::Push {
+                let lean = if pose.is_push() {
                     push_lean(g.facing, level.neighbor(i, g.facing).is_some_and(|j| g.has_box(j)))
                 } else {
                     0.0
@@ -1097,6 +1110,7 @@ async fn main() {
             last_step: Step::Blocked,
             since_step: IDLE_AFTER,
             straining: None,
+            stride_time: 0.0,
             sprites: Sprites::new(),
             sounds: Sounds::new().await,
             // Screenshot runs never write the settings file.

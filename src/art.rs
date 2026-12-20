@@ -152,196 +152,168 @@ pub fn push_lean(dir: Dir, crate_ahead: bool) -> f32 {
 /// Walls are drawn over crates, so where they meet, the crate is behind the wall.
 const CRATE_SHIFT: f32 = 2.0;
 
-/// The worker's poses: standing, the two steps of a walk, and leaning into a crate.
+/// The worker's poses: standing, and a stride of [`STRIDE`] frames each for walking and for
+/// leaning into a crate. The frame number counts on through the stride and wraps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pose {
     Stand,
-    StepA,
-    StepB,
-    Push,
+    Walk(usize),
+    Push(usize),
 }
 
-const POSES: usize = 4;
+impl Pose {
+    pub fn is_push(self) -> bool {
+        matches!(self, Pose::Push(_))
+    }
+
+    fn index(self) -> usize {
+        match self {
+            Pose::Stand => 0,
+            Pose::Walk(f) => 1 + f % STRIDE,
+            Pose::Push(f) => 1 + STRIDE + f % STRIDE,
+        }
+    }
+}
+
+/// Frames in one stride.
+pub const STRIDE: usize = 7;
+const POSES: usize = 1 + 2 * STRIDE;
+
+/// The worker stands on the bottom of the tile and reaches this far into the tile above.
+const PLAYER_RISE: usize = 2;
+const BODY_ROWS: usize = 10;
+const LEG_ROWS: usize = TH + PLAYER_RISE - BODY_ROWS;
+
+type Body = [&'static str; BODY_ROWS];
+type Legs = [&'static str; LEG_ROWS];
 
 /// The worker facing the viewer: white helmet, purple visor and suit.
-const PLAYER_DOWN: [[&str; TH]; POSES] = [
-    [
-        "......KKKK......",
-        "....KKWWWWKK....",
-        "...KWWWWWWWPK...",
-        "...KWWWWWWPPK...",
-        "...KMMMMMMMMK...",
-        "...KMWMMMMWMK...",
-        "....KMPPPPMK....",
-        "...KKMMMMMMKK...",
-        "..KPKMMMMMMKPK..",
-        "...KKMMSSMMKK...",
-        "....KDK..KDK....",
-        "....KKK..KKK....",
-    ],
-    [
-        "......KKKK......",
-        "....KKWWWWKK....",
-        "...KWWWWWWWPK...",
-        "...KWWWWWWPPK...",
-        "...KMMMMMMMMK...",
-        "...KMWMMMMWMK...",
-        "....KMPPPPMK....",
-        "...KKMMMMMMKK...",
-        "..KPKMMMMMMKPK..",
-        "...KKMMSSMMKK...",
-        "....KDK..KKK....",
-        "....KKK.........",
-    ],
-    [
-        "......KKKK......",
-        "....KKWWWWKK....",
-        "...KWWWWWWWPK...",
-        "...KWWWWWWPPK...",
-        "...KMMMMMMMMK...",
-        "...KMWMMMMWMK...",
-        "....KMPPPPMK....",
-        "...KKMMMMMMKK...",
-        "..KPKMMMMMMKPK..",
-        "...KKMMSSMMKK...",
-        "....KKK..KDK....",
-        ".........KKK....",
-    ],
-    [
-        "......KKKK......",
-        "....KKWWWWKK....",
-        "...KWWWWWWWPK...",
-        "...KWWWWWWPPK...",
-        "...KMMMMMMMMK...",
-        "...KMWMMMMWMK...",
-        "....KMPPPPMK....",
-        "...KKMMMMMMKK...",
-        "...KMMMMMMMMK...",
-        "...KPPMMMMPPK...",
-        "...KDK....KDK...",
-        "...KKK....KKK...",
-    ],
+const BODY_DOWN: Body = [
+    "......KKKK......",
+    "....KKWWWWKK....",
+    "...KWWWWWWWPK...",
+    "...KWWWWWWPPK...",
+    "...KMMMMMMMMK...",
+    "...KMWMMMMWMK...",
+    "....KMPPPPMK....",
+    "...KKMMMMMMKK...",
+    "..KPKMMMMMMKPK..",
+    "...KKMMSSMMKK...",
 ];
-
+/// Facing the viewer with both hands forward, against a crate.
+const BODY_DOWN_PUSH: Body = [
+    "......KKKK......",
+    "....KKWWWWKK....",
+    "...KWWWWWWWPK...",
+    "...KWWWWWWPPK...",
+    "...KMMMMMMMMK...",
+    "...KMWMMMMWMK...",
+    "....KMPPPPMK....",
+    "...KKMMMMMMKK...",
+    "...KMMMMMMMMK...",
+    "...KPPMMMMPPK...",
+];
 /// The worker seen from behind.
-const PLAYER_UP: [[&str; TH]; POSES] = [
-    [
-        "......KKKK......",
-        "....KKWWWWKK....",
-        "...KWWWWWWWPK...",
-        "...KWWWWWWWPK...",
-        "...KWWWWWWPPK...",
-        "...KPWWWWWPPK...",
-        "....KPPPPPPK....",
-        "...KKMMMMMMKK...",
-        "..KPKMMMMMMKPK..",
-        "...KKMMSSMMKK...",
-        "....KDK..KDK....",
-        "....KKK..KKK....",
-    ],
-    [
-        "......KKKK......",
-        "....KKWWWWKK....",
-        "...KWWWWWWWPK...",
-        "...KWWWWWWWPK...",
-        "...KWWWWWWPPK...",
-        "...KPWWWWWPPK...",
-        "....KPPPPPPK....",
-        "...KKMMMMMMKK...",
-        "..KPKMMMMMMKPK..",
-        "...KKMMSSMMKK...",
-        "....KDK..KKK....",
-        "....KKK.........",
-    ],
-    [
-        "......KKKK......",
-        "....KKWWWWKK....",
-        "...KWWWWWWWPK...",
-        "...KWWWWWWWPK...",
-        "...KWWWWWWPPK...",
-        "...KPWWWWWPPK...",
-        "....KPPPPPPK....",
-        "...KKMMMMMMKK...",
-        "..KPKMMMMMMKPK..",
-        "...KKMMSSMMKK...",
-        "....KKK..KDK....",
-        ".........KKK....",
-    ],
-    [
-        "......KKKK......",
-        "....KKWWWWKK....",
-        "...KWWWWWWWPK...",
-        "...KWWWWWWWPK...",
-        "..KKWWWWWWPPKK..",
-        "..KPKWWWWWPKPK..",
-        "...KKPPPPPPKK...",
-        "...KMMMMMMMMK...",
-        "...KKMMMMMMKK...",
-        "....KMMSSMMK....",
-        "...KDK....KDK...",
-        "...KKK....KKK...",
-    ],
+const BODY_UP: Body = [
+    "......KKKK......",
+    "....KKWWWWKK....",
+    "...KWWWWWWWPK...",
+    "...KWWWWWWWPK...",
+    "...KWWWWWWPPK...",
+    "...KPWWWWWPPK...",
+    "....KPPPPPPK....",
+    "...KKMMMMMMKK...",
+    "..KPKMMMMMMKPK..",
+    "...KKMMSSMMKK...",
+];
+const BODY_UP_PUSH: Body = [
+    "......KKKK......",
+    "....KKWWWWKK....",
+    "...KWWWWWWWPK...",
+    "...KWWWWWWWPK...",
+    "..KKWWWWWWPPKK..",
+    "..KPKWWWWWPKPK..",
+    "...KKPPPPPPKK...",
+    "...KMMMMMMMMK...",
+    "...KKMMMMMMKK...",
+    "....KMMSSMMK....",
+];
+/// The worker facing right; facing left is drawn mirrored.
+const BODY_RIGHT: Body = [
+    ".....KKKK.......",
+    "...KKWWWWKK.....",
+    "..KWWWWWWWWK....",
+    "..KWWWWWWMMMK...",
+    "..KWWWWWMMWMK...",
+    "..KPWWWWMMMMK...",
+    "...KPPPPPPPK....",
+    "....KKMMMMK.....",
+    "....KMMPPK......",
+    "....KMMMMK......",
+];
+/// Facing right with the arm straight out, against a crate.
+const BODY_RIGHT_PUSH: Body = [
+    ".....KKKK.......",
+    "...KKWWWWKK.....",
+    "..KWWWWWWWWK....",
+    "..KWWWWWWMMMK...",
+    "..KWWWWWMMWMK...",
+    "..KPWWWWMMMMK...",
+    "...KPPPPPPPK....",
+    "....KKMMMMKKKKK.",
+    "....KMMMMPPPPPK.",
+    "....KMMMMKKKKKK.",
 ];
 
-/// The worker facing right; walking left is drawn mirrored.
-const PLAYER_RIGHT: [[&str; TH]; POSES] = [
-    [
-        ".....KKKK.......",
-        "...KKWWWWKK.....",
-        "..KWWWWWWWWK....",
-        "..KWWWWWWMMMK...",
-        "..KWWWWWMMWMK...",
-        "..KPWWWWMMMMK...",
-        "...KPPPPPPPK....",
-        "....KKMMMMK.....",
-        "....KMMPPK......",
-        "....KMMMMK......",
-        ".....KDDK.......",
-        ".....KKKKK......",
-    ],
-    [
-        ".....KKKK.......",
-        "...KKWWWWKK.....",
-        "..KWWWWWWWWK....",
-        "..KWWWWWWMMMK...",
-        "..KWWWWWMMWMK...",
-        "..KPWWWWMMMMK...",
-        "...KPPPPPPPK....",
-        "....KKMMMMK.....",
-        "....KMMMPPK.....",
-        "....KMMMMK......",
-        "....KDKKDK......",
-        "...KKK..KKK.....",
-    ],
-    [
-        ".....KKKK.......",
-        "...KKWWWWKK.....",
-        "..KWWWWWWWWK....",
-        "..KWWWWWWMMMK...",
-        "..KWWWWWMMWMK...",
-        "..KPWWWWMMMMK...",
-        "...KPPPPPPPK....",
-        "....KKMMMMK.....",
-        "...KPPMMMK......",
-        "....KMMMMK......",
-        "....KDKKDK......",
-        "....KKK.KKK.....",
-    ],
-    [
-        ".....KKKK.......",
-        "...KKWWWWKK.....",
-        "..KWWWWWWWWK....",
-        "..KWWWWWWMMMK...",
-        "..KWWWWWMMWMK...",
-        "..KPWWWWMMMMK...",
-        "...KPPPPPPPK....",
-        "....KKMMMMKKKKK.",
-        "....KMMMMPPPPPK.",
-        "....KMMMMKKKKKK.",
-        "...KDK.KDK......",
-        "..KKK..KKK......",
-    ],
+/// Legs seen from the front or back: standing, and the left or right foot lifted.
+const LEGS_STAND: Legs = ["....DDMMMMDD....", "....DD....DD....", "....DD....DD....", "..KKKK....KKKK.."];
+const LEGS_LIFT_LEFT: Legs = ["....DDMMMMDD....", "....DD....DD....", "..KKKK....DD....", "..........KKKK.."];
+const LEGS_LIFT_RIGHT: Legs = ["....DDMMMMDD....", "....DD....DD....", "....DD....KKKK..", "..KKKK.........."];
+/// One stride seen from the front or back, a foot at a time.
+const LEGS_FRONT: [&Legs; STRIDE] =
+    [&LEGS_LIFT_LEFT, &LEGS_LIFT_LEFT, &LEGS_STAND, &LEGS_LIFT_RIGHT, &LEGS_LIFT_RIGHT, &LEGS_STAND, &LEGS_STAND];
+/// One stride from the side, walking right: the front foot planted and the back one kicked up,
+/// the back leg swinging through under the body, and over again.
+const LEGS_SIDE: [Legs; STRIDE] = [
+    ["....DDMMMMDD....", "KKDDDDDD..DD....", "KK........DD....", "..........KKKK.."],
+    ["......MMMMDD....", "..DDDDDD..DD....", "..KKDD....DD....", "..KK......KKKK.."],
+    ["......MMMM......", "......DDDD......", "....KKDDDD......", "....KK..KKKK...."],
+    ["......MMMM......", "......DDDDDD....", "......DDDDDD....", "......KKKK......"],
+    ["......MMMM......", "......DDDDDD....", "......DDDDDD....", "....KKKKKKKK...."],
+    ["......MMMMDD....", "..DDDDDD..DD....", "..KKDD....DD....", "..KK......KKKK.."],
+    ["..DDDDMMMMDD....", "KK..........DD..", "KK..........DD..", "............KKKK"],
 ];
+/// Legs from the side, standing.
+const LEGS_SIDE_STAND: Legs = ["......MMMM......", "......DDDD......", "......DDDD......", "......KKKKKK...."];
+
+/// One frame of the worker: `body` standing on `legs`.
+fn worker(body: &Body, legs: &Legs) -> Vec<Vec<u8>> {
+    body.iter()
+        .chain(legs)
+        .enumerate()
+        .map(|(y, row)| {
+            assert_eq!(row.len(), TW, "worker row {y} must be {TW} pixels wide");
+            row.bytes().collect()
+        })
+        .collect()
+}
+
+/// Every pose of the worker in [`Pose::index`] order: `body` standing and walking, `push` pushing.
+fn worker_poses(body: &Body, push: &Body, stand: &Legs, stride: [&Legs; STRIDE]) -> Vec<Vec<Vec<u8>>> {
+    let mut frames = Vec::with_capacity(POSES);
+    frames.push(worker(body, stand));
+    frames.extend(stride.iter().map(|legs| worker(body, legs)));
+    frames.extend(stride.iter().map(|legs| worker(push, legs)));
+    frames
+}
+
+fn worker_front(body: &Body, push: &Body) -> Vec<Vec<Vec<u8>>> {
+    worker_poses(body, push, &LEGS_STAND, LEGS_FRONT)
+}
+
+fn worker_right() -> Vec<Vec<Vec<u8>>> {
+    worker_poses(&BODY_RIGHT, &BODY_RIGHT_PUSH, &LEGS_SIDE_STAND, LEGS_SIDE.each_ref())
+}
 
 fn from_rows(rows: &[&str; TH]) -> Pixels {
     let mut px = [[CLEAR; TW]; TH];
@@ -530,6 +502,10 @@ fn texture(px: &Pixels) -> Texture2D {
     texture_of(px.iter().map(|row| row.as_slice()))
 }
 
+fn rows_texture(rows: &[Vec<u8>]) -> Texture2D {
+    texture_of(rows.iter().map(|row| row.as_slice()))
+}
+
 fn texture_of<'a>(rows: impl Iterator<Item = &'a [u8]>) -> Texture2D {
     let px: Vec<&[u8]> = rows.collect();
     let mut img = Image::gen_image_color(px[0].len() as u16, px.len() as u16, Color::new(0.0, 0.0, 0.0, 0.0));
@@ -552,9 +528,9 @@ pub struct Sprites {
     crate_: Texture2D,
     crate_on_goal: Texture2D,
     /// Indexed by `Pose`; left is the right frames mirrored.
-    player_down: [Texture2D; POSES],
-    player_up: [Texture2D; POSES],
-    player_right: [Texture2D; POSES],
+    player_down: Vec<Texture2D>,
+    player_up: Vec<Texture2D>,
+    player_right: Vec<Texture2D>,
 }
 
 impl Sprites {
@@ -565,9 +541,9 @@ impl Sprites {
             goal: t(&from_rows(&GOAL)),
             crate_: texture_of(crate_pixels(&CRATE_TOP, false).iter().map(|r| r.as_slice())),
             crate_on_goal: texture_of(crate_pixels(&CRATE_TOP_ON_GOAL, true).iter().map(|r| r.as_slice())),
-            player_down: PLAYER_DOWN.map(|rows| t(&from_rows(&rows))),
-            player_up: PLAYER_UP.map(|rows| t(&from_rows(&rows))),
-            player_right: PLAYER_RIGHT.map(|rows| t(&from_rows(&rows))),
+            player_down: worker_front(&BODY_DOWN, &BODY_DOWN_PUSH).iter().map(|f| rows_texture(f)).collect(),
+            player_up: worker_front(&BODY_UP, &BODY_UP_PUSH).iter().map(|f| rows_texture(f)).collect(),
+            player_right: worker_right().iter().map(|f| rows_texture(f)).collect(),
         }
     }
 
@@ -585,8 +561,8 @@ impl Sprites {
 
     /// The player facing `dir` in `pose`, `lean` pixels right of the tile at `x`, `y`.
     pub fn draw_player(&self, dir: Dir, pose: Pose, lean: f32, x: f32, y: f32) {
-        let x = x + lean;
-        let i = pose as usize;
+        let (x, y) = (x + lean, y - PLAYER_RISE as f32);
+        let i = pose.index();
         match dir {
             Dir::Up => draw_sprite(&self.player_up[i], x, y),
             Dir::Down => draw_sprite(&self.player_down[i], x, y),
@@ -736,9 +712,12 @@ mod tests {
 
     #[test]
     fn sprite_maps_are_well_formed() {
-        let players = PLAYER_DOWN.iter().chain(&PLAYER_UP).chain(&PLAYER_RIGHT);
         let mut maps: Vec<Vec<Vec<u8>>> =
-            [&WALL, &GOAL].into_iter().chain(players).map(|r| from_rows(r).iter().map(|row| row.to_vec()).collect()).collect();
+            [&WALL, &GOAL].into_iter().map(|r| from_rows(r).iter().map(|row| row.to_vec()).collect()).collect();
+        for frames in [worker_front(&BODY_DOWN, &BODY_DOWN_PUSH), worker_front(&BODY_UP, &BODY_UP_PUSH), worker_right()] {
+            assert_eq!(frames.len(), POSES, "a frame for every pose");
+            maps.extend(frames);
+        }
         for top in [&CRATE_TOP, &CRATE_TOP_ON_GOAL] {
             assert!(top.iter().all(|row| row.len() == CRATE_TW), "crate tops are {CRATE_TW} pixels wide");
         }
