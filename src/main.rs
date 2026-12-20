@@ -174,10 +174,12 @@ fn load_levels(file: Option<PathBuf>) -> Result<(String, Vec<Level>, Option<Path
 /// Seconds without a move before the worker stands still again.
 /// Longer than the 0.25 s key-repeat delay, so held keys keep the walk going.
 const IDLE_AFTER: f32 = 0.3;
-/// How long each frame of the worker's stride lasts, walking, pushing or straining: 10 frames a second.
-const STRIDE_FRAME: f32 = 1.0 / 10.0;
+/// How long each frame of the worker's stride lasts, walking, pushing or straining: 14 frames a second.
+const STRIDE_FRAME: f32 = 1.0 / 14.0;
 /// How often a waiting worker blinks and taps a foot, in seconds.
 const WAIT_CYCLE: f32 = 3.0;
+/// How long the worker stands still before turning to the viewer, in seconds.
+const TURN_AFTER: f32 = 1.0;
 
 /// Direction actions with typematic repeat while held.
 #[derive(Default)]
@@ -951,11 +953,11 @@ impl App {
         }
     }
 
-    /// Where the worker faces on screen: as last moved, until they have waited a whole
-    /// [`WAIT_CYCLE`] and turn to the viewer.
+    /// Where the worker faces on screen: as last moved, until they have waited [`TURN_AFTER`]
+    /// and turn to the viewer.
     fn facing(&self) -> Option<Dir> {
         let g = self.game.as_ref()?;
-        Some(if self.idle_time >= WAIT_CYCLE { Dir::Down } else { g.facing })
+        Some(if self.idle_time >= TURN_AFTER { Dir::Down } else { g.facing })
     }
 
     /// Standing still, facing the viewer: a blink and then a tap of the foot every few seconds.
