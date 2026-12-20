@@ -137,6 +137,17 @@ const CRATE_H: usize = CRATE_TH + 2 + CRATE_DEPTH;
 /// How far a crate reaches up into the tile above: its top starts at the top of its tile, and
 /// its faces reach past the bottom of the tile like a wall's.
 const CRATE_RISE: f32 = (CRATE_H - TH) as f32 - 3.0;
+/// How far the worker leans sideways when pushing left or right, so the hand meets what is ahead:
+/// a crate sits [`CRATE_SHIFT`] right of its tile, and a wall's outline reaches one pixel left of
+/// its tile while its right face reaches into the next tile.
+pub fn push_lean(dir: Dir, crate_ahead: bool) -> f32 {
+    match (dir, crate_ahead) {
+        (Dir::Right, true) => 3.0,
+        (Dir::Left, _) => 1.0,
+        _ => 0.0,
+    }
+}
+
 /// How far a crate sits right of its tile's left edge, matching the walls' lean to the lower right.
 /// Walls are drawn over crates, so where they meet, the crate is behind the wall.
 const CRATE_SHIFT: f32 = 2.0;
@@ -324,9 +335,9 @@ const PLAYER_RIGHT: [[&str; TH]; POSES] = [
         "..KWWWWWMMWMK...",
         "..KPWWWWMMMMK...",
         "...KPPPPPPPK....",
-        "....KKMMMMKKKK..",
-        "....KMMMMPPPPK..",
-        "....KMMMMKKKKK..",
+        "....KKMMMMKKKKK.",
+        "....KMMMMPPPPPK.",
+        "....KMMMMKKKKKK.",
         "...KDK.KDK......",
         "..KKK..KKK......",
     ],
@@ -572,8 +583,9 @@ impl Sprites {
         draw_sprite(if on_goal { &self.crate_on_goal } else { &self.crate_ }, x + CRATE_SHIFT, y - CRATE_RISE);
     }
 
-    /// The player facing `dir` in `pose`.
-    pub fn draw_player(&self, dir: Dir, pose: Pose, x: f32, y: f32) {
+    /// The player facing `dir` in `pose`, `lean` pixels right of the tile at `x`, `y`.
+    pub fn draw_player(&self, dir: Dir, pose: Pose, lean: f32, x: f32, y: f32) {
+        let x = x + lean;
         let i = pose as usize;
         match dir {
             Dir::Up => draw_sprite(&self.player_up[i], x, y),

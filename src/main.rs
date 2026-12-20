@@ -230,6 +230,9 @@ struct App {
     /// What the last move did and how long ago, for the worker's pose.
     last_step: Step,
     since_step: f32,
+    /// The direction key that last ran into a wall or a stuck crate: while it stays held,
+    /// the worker keeps straining against it.
+    straining: Option<Action>,
     sprites: Sprites,
     sounds: Option<Sounds>,
     settings: Settings,
@@ -355,6 +358,7 @@ impl App {
         self.game = Some(Game::new(self.levels[index].clone()));
         self.elapsed = 0.0;
         self.repeat = Repeat::default();
+        self.straining = None;
         self.screen = Screen::Playing;
     }
 
@@ -588,20 +592,28 @@ impl App {
         }
         let Some(game) = self.game.as_mut() else { return };
         self.since_step += dt;
+        if self.straining.is_some_and(|a| !input.held(a)) {
+            self.straining = None;
+        }
         if input.pressed(Action::Restart) {
             game.restart();
             self.elapsed = 0.0;
             self.since_step = IDLE_AFTER;
+            self.straining = None;
             return;
         }
         if input.pressed(Action::Undo) {
             game.undo();
             self.since_step = IDLE_AFTER;
+            self.straining = None;
             return;
         }
         if let Some(dir) = self.repeat.poll(input, dt) {
             let step = game.step(dir);
-            if step != Step::Blocked {
+            if step == Step::Blocked {
+                self.straining = DIR_ACTIONS.iter().find(|(_, d)| *d == dir).map(|(a, _)| *a);
+            } else {
+                self.straining = None;
                 self.last_step = step;
                 self.since_step = 0.0;
             }
@@ -922,10 +934,13 @@ impl App {
         }
     }
 
-    /// Leaning into a crate after a push, alternating steps while walking,
-    /// standing once the keys have been still for a moment.
+    /// Leaning into a crate after a push or while straining against something that won't move,
+    /// alternating steps while walking, standing once the keys have been still for a moment.
     fn pose(&self) -> Pose {
         let Some(g) = &self.game else { return Pose::Stand };
+        if self.straining.is_some() {
+            return Pose::Push;
+        }
         if self.since_step >= IDLE_AFTER {
             return Pose::Stand;
         }
@@ -976,7 +991,13 @@ impl App {
                 _ => {}
             }
             if g.player() == i {
-                s.draw_player(g.facing, self.pose(), x, y);
+                let pose = self.pose();
+                let lean = if pose == Pose::Push {
+                    push_lean(g.facing, level.neighbor(i, g.facing).is_some_and(|j| g.has_box(j)))
+                } else {
+                    0.0
+                };
+                s.draw_player(g.facing, pose, lean, x, y);
             }
         }
     }
@@ -1075,6 +1096,7 @@ async fn main() {
             repeat: Repeat::default(),
             last_step: Step::Blocked,
             since_step: IDLE_AFTER,
+            straining: None,
             sprites: Sprites::new(),
             sounds: Sounds::new().await,
             // Screenshot runs never write the settings file.
@@ -1100,8 +1122,11 @@ async fn main() {
             for c in opts.moves.chars() {
                 if let (Some(dir), Some(g)) = (Dir::from_char(c), app.game.as_mut()) {
                     let step = g.step(dir);
-                    if step != Step::Blocked {
-                        // Screenshots freeze the pose of the last move.
+                    // Screenshots freeze the pose of the last move; a blocked one strains.
+                    if step == Step::Blocked {
+                        app.straining = DIR_ACTIONS.iter().find(|(_, d)| *d == dir).map(|(a, _)| *a);
+                    } else {
+                        app.straining = None;
                         app.last_step = step;
                         app.since_step = 0.0;
                     }
