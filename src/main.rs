@@ -30,11 +30,13 @@ use scores::{NAME_LEN, Score, Scores, clean_name};
 use macroquad::prelude::*;
 use sound::{Sounds, play};
 
-/// The playfield holds up to 19x16 cells, above a one-line status bar.
-const GRID_W: usize = 19;
-const MAP_X: f32 = (SCREEN_W - GRID_W as f32 * TILE_W) / 2.0;
 /// Top of the status bar; the playfield is centred in the space above it.
 const BAR_Y: f32 = 191.0;
+/// Room a map needs around its tiles: the walls' outline and faces, and their shadows.
+const MAP_PAD_W: f32 = 12.0;
+const MAP_PAD_H: f32 = WALL_DEPTH + 4.0;
+/// How close, in tiles, the worker may come to the edge of a scrolling map before it moves.
+const SCROLL_MARGIN: f32 = 3.0;
 
 /// 320x200 pixels shown square, on a 16:10 screen.
 const DISPLAY_ASPECT: f32 = 16.0 / 10.0;
@@ -82,6 +84,42 @@ fn window_icon() -> macroquad::miniquad::conf::Icon {
         medium: rgba(include_bytes!("../assets/icon-32.png")),
         big: rgba(include_bytes!("../assets/icon-64.png")),
     }
+}
+
+/// Where the map is drawn: on its own canvas, shown at the screen's scale when the level fits the
+/// playfield, at a whole number of screen pixels per pixel when it needs to be smaller, and
+/// scrolled after the worker when it is too big even then.
+struct MapView {
+    /// Screen pixels per map pixel.
+    scale: f32,
+    /// Size of the canvas, in map pixels.
+    w: u32,
+    h: u32,
+    /// Map coordinates of the canvas' top left corner; the level's first tile is at (0, 0).
+    cam: Vec2,
+    /// Top left corner of the canvas on the screen.
+    at: Vec2,
+}
+
+/// The part of the window showing the 320x200 screen: left, top, width, height.
+fn presented() -> (f32, f32, f32, f32) {
+    let (sw, sh) = (screen_width(), screen_height());
+    let (w, h) = if sw / sh > DISPLAY_ASPECT { (sh * DISPLAY_ASPECT, sh) } else { (sw, sw / DISPLAY_ASPECT) };
+    (((sw - w) / 2.0).floor(), ((sh - h) / 2.0).floor(), w, h)
+}
+
+/// Moves `cam`, the start of a `view` long window, as little as possible to keep `p0..p1` at least
+/// `margin` inside it, then keeps the window within `lo..hi`.
+fn follow(cam: f32, view: f32, (lo, hi): (f32, f32), (p0, p1): (f32, f32), margin: f32) -> f32 {
+    let margin = margin.min(((view - (p1 - p0)) / 2.0).max(0.0));
+    let mut c = cam;
+    if p0 - margin < c {
+        c = p0 - margin;
+    }
+    if p1 + margin > c + view {
+        c = p1 + margin - view;
+    }
+    c.clamp(lo, (hi - view).max(lo)).floor()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -258,6 +296,8 @@ struct App {
     last_place: Option<usize>,
     /// Highlighted entry of the current screen's menu.
     menu: usize,
+    /// Where a scrolling map's view was last, in map coordinates.
+    scroll: Option<Vec2>,
     /// The screen `menu` belongs to; another screen starts at the first entry.
     menu_screen: Screen,
     /// Where the best-score table returns to.
@@ -369,6 +409,7 @@ impl App {
         self.repeat = Repeat::default();
         self.straining = None;
         self.idle_time = 0.0;
+        self.scroll = None;
         self.screen = Screen::Playing;
     }
 
@@ -653,13 +694,12 @@ impl App {
     fn draw(&self) {
         let bg = self.bg();
         // Menus are drawn on black; the background colour belongs to the playfield.
-        let playing = matches!(self.screen, Screen::Playing | Screen::Paused | Screen::Solved | Screen::EnterName);
-        clear_background(if playing { bg } else { CGA_BLACK });
+        // The map is drawn on its own canvas, behind this one.
+        clear_background(if self.shows_map() { Color::new(0.0, 0.0, 0.0, 0.0) } else { CGA_BLACK });
         match self.screen {
             Screen::Title => self.draw_title(),
             Screen::Select => self.draw_select(),
             Screen::Playing | Screen::Paused | Screen::Solved | Screen::EnterName => {
-                self.draw_map();
                 self.draw_status();
                 match self.screen {
                     Screen::Paused => {
@@ -990,14 +1030,64 @@ impl App {
         }
     }
 
-    fn draw_map(&self) {
+    fn shows_map(&self) -> bool {
+        matches!(self.screen, Screen::Playing | Screen::Paused | Screen::Solved | Screen::EnterName)
+    }
+
+    /// Where to draw the map this frame, if it shows.
+    fn map_view(&mut self) -> Option<MapView> {
+        if !self.shows_map() {
+            return None;
+        }
+        let g = self.game.as_ref()?;
+        let level = g.level();
+        let (x0, y0, w, h) = presented();
+        let screen_scale = w / SCREEN_W;
+        let (play_w, play_h) = (w, h * BAR_Y / SCREEN_H);
+        let (map_w, map_h) = (level.width as f32 * TILE_W, level.height as f32 * TILE_H + WALL_DEPTH);
+        let fits = |k: f32| (map_w + MAP_PAD_W) * k <= play_w && (map_h + MAP_PAD_H) * k <= play_h;
+        // Too big: the largest whole number of screen pixels per pixel that fits, down to half the
+        // screen's scale, past which the map scrolls.
+        let scale = if fits(screen_scale) {
+            screen_scale
+        } else {
+            let smallest = (screen_scale / 2.0).ceil().max(1.0);
+            let mut k = screen_scale.ceil() - 1.0;
+            while k > smallest && !fits(k) {
+                k -= 1.0;
+            }
+            if k < 1.0 { screen_scale } else { k }
+        };
+        let (vw, vh) = if scale == screen_scale {
+            (SCREEN_W, BAR_Y)
+        } else {
+            ((play_w / scale).floor(), (play_h / scale).floor())
+        };
+        let at = vec2(x0 + ((play_w - vw * scale) / 2.0).floor(), y0 + ((play_h - vh * scale) / 2.0).floor());
+        // Centred where it fits; elsewhere, following the worker.
+        let (cx, cy) = level.pos(g.player());
+        let (px, py) = (cx as f32 * TILE_W, cy as f32 * TILE_H);
+        let start = self.scroll.unwrap_or(vec2(px + (TILE_W - vw) / 2.0, py + (TILE_H - vh) / 2.0));
+        let cam_x = if map_w + MAP_PAD_W <= vw {
+            -((vw - map_w) / 2.0).floor()
+        } else {
+            follow(start.x, vw, (-1.0, map_w + 6.0), (px, px + TILE_W), SCROLL_MARGIN * TILE_W)
+        };
+        let cam_y = if map_h + MAP_PAD_H <= vh {
+            -((vh - map_h) / 2.0).floor()
+        } else {
+            follow(start.y, vh, (-3.0, map_h + 2.0), (py, py + TILE_H), SCROLL_MARGIN * TILE_H)
+        };
+        let cam = vec2(cam_x, cam_y);
+        self.scroll = Some(cam);
+        Some(MapView { scale, w: vw as u32, h: vh as u32, cam, at })
+    }
+
+    /// The level on the map canvas of `view`, its first tile at (0, 0).
+    fn draw_map(&self, view: &MapView) {
         let Some(g) = &self.game else { return };
         let level = g.level();
-        let ox = MAP_X + ((GRID_W.saturating_sub(level.width)) as f32 * TILE_W / 2.0).floor();
-        // Centre the map and the walls' raised edge above the status bar; the tallest levels
-        // tuck their last pixels under it.
-        let map_h = level.height as f32 * TILE_H + WALL_DEPTH;
-        let oy = ((BAR_Y - map_h) / 2.0).floor().max(0.0);
+        let (ox, oy) = (0.0, 0.0);
         let s = &self.sprites;
         let at = |i: usize| {
             let (cx, cy) = level.pos(i);
@@ -1006,7 +1096,7 @@ impl App {
         let floor: Vec<usize> = (0..level.cells()).filter(|&i| level.tile_at(i) == Tile::Floor).collect();
         let walls: Vec<usize> = (0..level.cells()).filter(|&i| level.tile_at(i) == Tile::Wall).collect();
         // Shadows lie on the floor, and the goals over them so they stay bright.
-        let mut shadows = Shadows::new();
+        let mut shadows = Shadows::new(view.cam.x, view.cam.y, view.w as usize, view.h as usize);
         walls.iter().for_each(|&i| shadows.wall(at(i)));
         floor.iter().filter(|&&i| g.has_box(i)).for_each(|&i| shadows.crate_(at(i)));
         shadows.draw();
@@ -1082,19 +1172,23 @@ fn draw_error(message: &str) {
 }
 
 /// Shows the 320x200 frame on a 4:3 area centred in the window.
-fn present(target: &RenderTarget) {
+/// Shows the 320x200 screen in the window, over the map canvas and the playfield's `bg` if
+/// `map` is given.
+fn present(target: &RenderTarget, map: Option<(&RenderTarget, &MapView)>, bg: Color) {
     set_default_camera();
     clear_background(BLACK);
-    let (sw, sh) = (screen_width(), screen_height());
-    let (w, h) = if sw / sh > DISPLAY_ASPECT { (sh * DISPLAY_ASPECT, sh) } else { (sw, sw / DISPLAY_ASPECT) };
-    draw_texture_ex(
-        &target.texture,
-        ((sw - w) / 2.0).floor(),
-        ((sh - h) / 2.0).floor(),
-        WHITE,
-        // Render targets are stored bottom row first; flip them back upright.
-        DrawTextureParams { dest_size: Some(vec2(w, h)), flip_y: true, ..Default::default() },
-    );
+    let (x, y, w, h) = presented();
+    // Render targets are stored bottom row first; flip them back upright.
+    let upright = |size: Vec2| DrawTextureParams { dest_size: Some(size), flip_y: true, ..Default::default() };
+    if let Some((canvas, view)) = map {
+        draw_rectangle(x, y, w, h * BAR_Y / SCREEN_H, bg);
+        let size = vec2(view.w as f32, view.h as f32) * view.scale;
+        // The see-through shadows leave the canvas a little see-through: black behind it, as the
+        // window's own background, keeps their colour.
+        draw_rectangle(view.at.x, view.at.y, size.x, size.y, BLACK);
+        draw_texture_ex(&canvas.texture, view.at.x, view.at.y, WHITE, upright(size));
+    }
+    draw_texture_ex(&target.texture, x, y, WHITE, upright(vec2(w, h)));
 }
 
 #[macroquad::main(window_conf)]
@@ -1147,6 +1241,7 @@ async fn main() {
             last_place: None,
             menu: 0,
             menu_screen: Screen::Title,
+            scroll: None,
             scores_back: Screen::Select,
             settings,
             option_row: 0,
@@ -1190,6 +1285,7 @@ async fn main() {
         }
     }
 
+    let mut map_canvas: Option<RenderTarget> = None;
     let mut frame = 0u32;
     loop {
         let dt = get_frame_time().min(0.1);
@@ -1208,12 +1304,31 @@ async fn main() {
             }
         }
 
+        let view = app.as_mut().ok().and_then(App::map_view);
         set_camera(&camera);
         match &app {
             Ok(app) => app.draw(),
             Err(message) => draw_error(message),
         }
-        present(&target);
+        let bg = app.as_ref().map_or(CGA_BLACK, App::bg);
+        match (&view, &app) {
+            (Some(view), Ok(app)) => {
+                // A canvas the size of the map's view, made again when the window changes.
+                if map_canvas.as_ref().is_none_or(|c: &RenderTarget| (c.texture.width(), c.texture.height()) != (view.w as f32, view.h as f32)) {
+                    let canvas = render_target(view.w, view.h);
+                    canvas.texture.set_filter(FilterMode::Nearest);
+                    map_canvas = Some(canvas);
+                }
+                let canvas = map_canvas.as_ref().expect("made above");
+                let mut map_camera = Camera2D::from_display_rect(Rect::new(view.cam.x, view.cam.y, view.w as f32, view.h as f32));
+                map_camera.render_target = Some(canvas.clone());
+                set_camera(&map_camera);
+                clear_background(bg);
+                app.draw_map(view);
+                present(&target, Some((canvas, view)), bg);
+            }
+            _ => present(&target, None, bg),
+        }
 
         frame += 1;
         if let Some(path) = &opts.screenshot {

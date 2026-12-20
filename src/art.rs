@@ -393,22 +393,25 @@ fn crate_pixels(top: &[&str; CRATE_TH], on_goal: bool) -> Vec<Vec<u8>> {
 
 /// Collects shadows as a pixel mask, so overlapping shadows darken the floor only once.
 pub struct Shadows {
+    /// The area covered, in drawing coordinates.
+    x0: i32,
+    y0: i32,
+    w: usize,
+    h: usize,
     mask: Vec<bool>,
 }
 
 impl Shadows {
-    const W: usize = SCREEN_W as usize;
-    const H: usize = SCREEN_H as usize;
-
-    pub fn new() -> Shadows {
-        Shadows { mask: vec![false; Self::W * Self::H] }
+    /// Shadows for the `w` by `h` pixels from (`x0`, `y0`).
+    pub fn new(x0: f32, y0: f32, w: usize, h: usize) -> Shadows {
+        Shadows { x0: x0.floor() as i32, y0: y0.floor() as i32, w, h, mask: vec![false; w * h] }
     }
 
     fn rect(&mut self, x: f32, y: f32, w: usize, h: usize) {
-        let (x, y) = (x as i32, y as i32);
-        for py in y.max(0)..(y + h as i32).min(Self::H as i32) {
-            for px in x.max(0)..(x + w as i32).min(Self::W as i32) {
-                self.mask[py as usize * Self::W + px as usize] = true;
+        let (x, y) = (x as i32 - self.x0, y as i32 - self.y0);
+        for py in y.max(0)..(y + h as i32).min(self.h as i32) {
+            for px in x.max(0)..(x + w as i32).min(self.w as i32) {
+                self.mask[py as usize * self.w + px as usize] = true;
             }
         }
     }
@@ -429,19 +432,20 @@ impl Shadows {
     }
 
     pub fn draw(&self) {
-        for y in 0..Self::H {
-            let row = &self.mask[y * Self::W..(y + 1) * Self::W];
+        for y in 0..self.h {
+            let row = &self.mask[y * self.w..(y + 1) * self.w];
             let mut x = 0;
-            while x < Self::W {
+            while x < self.w {
                 if !row[x] {
                     x += 1;
                     continue;
                 }
                 let start = x;
-                while x < Self::W && row[x] {
+                while x < self.w && row[x] {
                     x += 1;
                 }
-                draw_rectangle(start as f32, y as f32, (x - start) as f32, 1.0, SHADOW);
+                let (px, py) = ((self.x0 + start as i32) as f32, (self.y0 + y as i32) as f32);
+                draw_rectangle(px, py, (x - start) as f32, 1.0, SHADOW);
             }
         }
     }
