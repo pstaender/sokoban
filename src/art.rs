@@ -266,9 +266,9 @@ const BODY_RIGHT_PUSH: Body = [
 ];
 
 /// Legs seen from the front or back: standing, and the left or right foot lifted.
-const LEGS_STAND: Legs = ["....DDMMMMDD....", "....DD....DD....", "....DD....DD....", "..KKKK....KKKK.."];
-const LEGS_LIFT_LEFT: Legs = ["....DDMMMMDD....", "....DD....DD....", "..KKKK....DD....", "..........KKKK.."];
-const LEGS_LIFT_RIGHT: Legs = ["....DDMMMMDD....", "....DD....DD....", "....DD....KKKK..", "..KKKK.........."];
+const LEGS_STAND: Legs = [".....DMMMMD.....", ".....DD..DD.....", ".....DD..DD.....", "....KKK..KKK...."];
+const LEGS_LIFT_LEFT: Legs = [".....DMMMMD.....", ".....DD..DD.....", "....KKK..DD.....", ".........KKK...."];
+const LEGS_LIFT_RIGHT: Legs = [".....DMMMMD.....", ".....DD..DD.....", ".....DD..KKK....", "....KKK........."];
 /// One stride seen from the front or back, a foot at a time.
 const LEGS_FRONT: [&Legs; STRIDE] =
     [&LEGS_LIFT_LEFT, &LEGS_LIFT_LEFT, &LEGS_STAND, &LEGS_LIFT_RIGHT, &LEGS_LIFT_RIGHT, &LEGS_STAND, &LEGS_STAND];
