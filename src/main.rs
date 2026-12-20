@@ -176,6 +176,8 @@ fn load_levels(file: Option<PathBuf>) -> Result<(String, Vec<Level>, Option<Path
 const IDLE_AFTER: f32 = 0.3;
 /// How long each frame of the worker's stride lasts, walking, pushing or straining: 10 frames a second.
 const STRIDE_FRAME: f32 = 1.0 / 10.0;
+/// How often a waiting worker blinks and taps a foot, in seconds.
+const WAIT_CYCLE: f32 = 3.0;
 
 /// Direction actions with typematic repeat while held.
 #[derive(Default)]
@@ -237,6 +239,8 @@ struct App {
     straining: Option<Action>,
     /// How long the worker has been on the move, for the stride; zero while standing.
     stride_time: f32,
+    /// How long the worker has been standing still, for blinking and tapping a foot.
+    idle_time: f32,
     sprites: Sprites,
     sounds: Option<Sounds>,
     settings: Settings,
@@ -601,7 +605,9 @@ impl App {
         if self.straining.is_some_and(|a| !input.held(a)) {
             self.straining = None;
         }
-        self.stride_time = if self.on_the_move() { self.stride_time + dt } else { 0.0 };
+        let moving = self.on_the_move();
+        self.stride_time = if moving { self.stride_time + dt } else { 0.0 };
+        self.idle_time = if moving { 0.0 } else { self.idle_time + dt };
         let Some(game) = self.game.as_mut() else { return };
         if input.pressed(Action::Restart) {
             game.restart();
@@ -942,6 +948,18 @@ impl App {
         }
     }
 
+    /// Standing still, facing the viewer: a blink and then a tap of the foot every few seconds.
+    fn waiting_pose(&self) -> Pose {
+        if self.game.as_ref().is_none_or(|g| g.facing != Dir::Down) {
+            return Pose::Stand;
+        }
+        match self.idle_time % WAIT_CYCLE {
+            t if (2.3..2.45).contains(&t) => Pose::Blink,
+            t if (2.65..2.95).contains(&t) => Pose::Tap,
+            _ => Pose::Stand,
+        }
+    }
+
     /// Whether the worker is walking, pushing or straining against something that won't move.
     fn on_the_move(&self) -> bool {
         self.straining.is_some() || self.since_step < IDLE_AFTER
@@ -954,7 +972,7 @@ impl App {
             return Pose::Stand;
         }
         if !self.on_the_move() {
-            return Pose::Stand;
+            return self.waiting_pose();
         }
         let frame = (self.stride_time / STRIDE_FRAME) as usize;
         if self.straining.is_some() || self.last_step == Step::Pushed {
@@ -1111,6 +1129,7 @@ async fn main() {
             since_step: IDLE_AFTER,
             straining: None,
             stride_time: 0.0,
+            idle_time: 0.0,
             sprites: Sprites::new(),
             sounds: Sounds::new().await,
             // Screenshot runs never write the settings file.

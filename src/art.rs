@@ -159,6 +159,10 @@ pub enum Pose {
     Stand,
     Walk(usize),
     Push(usize),
+    /// Standing with the eyes shut, while waiting.
+    Blink,
+    /// Standing with a foot lifted, while waiting.
+    Tap,
 }
 
 impl Pose {
@@ -171,13 +175,15 @@ impl Pose {
             Pose::Stand => 0,
             Pose::Walk(f) => 1 + f % STRIDE,
             Pose::Push(f) => 1 + STRIDE + f % STRIDE,
+            Pose::Blink => 1 + 2 * STRIDE,
+            Pose::Tap => 2 + 2 * STRIDE,
         }
     }
 }
 
 /// Frames in one stride.
 pub const STRIDE: usize = 7;
-const POSES: usize = 1 + 2 * STRIDE;
+const POSES: usize = 3 + 2 * STRIDE;
 
 /// The worker stands on the bottom of the tile and reaches this far into the tile above.
 const PLAYER_RISE: usize = 2;
@@ -200,6 +206,8 @@ const BODY_DOWN: Body = [
     "..KPKMMMMMMKPK..",
     "...KKMMSSMMKK...",
 ];
+/// Row 5 of [`BODY_DOWN`] with the eyes shut.
+const EYES_SHUT: &str = "...KMDMMMMDMK...";
 /// Facing the viewer with both hands forward, against a crate.
 const BODY_DOWN_PUSH: Body = [
     "......KKKK......",
@@ -298,21 +306,39 @@ fn worker(body: &Body, legs: &Legs) -> Vec<Vec<u8>> {
         .collect()
 }
 
-/// Every pose of the worker in [`Pose::index`] order: `body` standing and walking, `push` pushing.
-fn worker_poses(body: &Body, push: &Body, stand: &Legs, stride: [&Legs; STRIDE]) -> Vec<Vec<Vec<u8>>> {
+/// Every pose of the worker in [`Pose::index`] order: `body` standing and walking, `push` pushing,
+/// `blink` with its eyes shut and `tap` with a foot lifted while waiting.
+fn worker_poses(
+    body: &Body,
+    push: &Body,
+    blink: &Body,
+    stand: &Legs,
+    tap: &Legs,
+    stride: [&Legs; STRIDE],
+) -> Vec<Vec<Vec<u8>>> {
     let mut frames = Vec::with_capacity(POSES);
     frames.push(worker(body, stand));
     frames.extend(stride.iter().map(|legs| worker(body, legs)));
     frames.extend(stride.iter().map(|legs| worker(push, legs)));
+    frames.push(worker(blink, stand));
+    frames.push(worker(body, tap));
     frames
 }
 
-fn worker_front(body: &Body, push: &Body) -> Vec<Vec<Vec<u8>>> {
-    worker_poses(body, push, &LEGS_STAND, LEGS_FRONT)
+/// The worker facing the viewer, who blinks and taps a foot while waiting.
+fn worker_down() -> Vec<Vec<Vec<u8>>> {
+    let mut blink = BODY_DOWN;
+    blink[5] = EYES_SHUT;
+    worker_poses(&BODY_DOWN, &BODY_DOWN_PUSH, &blink, &LEGS_STAND, &LEGS_LIFT_LEFT, LEGS_FRONT)
+}
+
+fn worker_up() -> Vec<Vec<Vec<u8>>> {
+    worker_poses(&BODY_UP, &BODY_UP_PUSH, &BODY_UP, &LEGS_STAND, &LEGS_STAND, LEGS_FRONT)
 }
 
 fn worker_right() -> Vec<Vec<Vec<u8>>> {
-    worker_poses(&BODY_RIGHT, &BODY_RIGHT_PUSH, &LEGS_SIDE_STAND, LEGS_SIDE.each_ref())
+    let (body, stand) = (&BODY_RIGHT, &LEGS_SIDE_STAND);
+    worker_poses(body, &BODY_RIGHT_PUSH, body, stand, stand, LEGS_SIDE.each_ref())
 }
 
 fn from_rows(rows: &[&str; TH]) -> Pixels {
@@ -541,8 +567,8 @@ impl Sprites {
             goal: t(&from_rows(&GOAL)),
             crate_: texture_of(crate_pixels(&CRATE_TOP, false).iter().map(|r| r.as_slice())),
             crate_on_goal: texture_of(crate_pixels(&CRATE_TOP_ON_GOAL, true).iter().map(|r| r.as_slice())),
-            player_down: worker_front(&BODY_DOWN, &BODY_DOWN_PUSH).iter().map(|f| rows_texture(f)).collect(),
-            player_up: worker_front(&BODY_UP, &BODY_UP_PUSH).iter().map(|f| rows_texture(f)).collect(),
+            player_down: worker_down().iter().map(|f| rows_texture(f)).collect(),
+            player_up: worker_up().iter().map(|f| rows_texture(f)).collect(),
             player_right: worker_right().iter().map(|f| rows_texture(f)).collect(),
         }
     }
@@ -714,7 +740,7 @@ mod tests {
     fn sprite_maps_are_well_formed() {
         let mut maps: Vec<Vec<Vec<u8>>> =
             [&WALL, &GOAL].into_iter().map(|r| from_rows(r).iter().map(|row| row.to_vec()).collect()).collect();
-        for frames in [worker_front(&BODY_DOWN, &BODY_DOWN_PUSH), worker_front(&BODY_UP, &BODY_UP_PUSH), worker_right()] {
+        for frames in [worker_down(), worker_up(), worker_right()] {
             assert_eq!(frames.len(), POSES, "a frame for every pose");
             maps.extend(frames);
         }
