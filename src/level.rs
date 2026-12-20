@@ -295,7 +295,8 @@ impl Game {
             last_push: None,
             moves: 0,
             pushes: 0,
-            facing: Dir::Right,
+            // Facing the viewer until the first move.
+            facing: Dir::Down,
         }
     }
 

@@ -367,6 +367,7 @@ impl App {
         self.elapsed = 0.0;
         self.repeat = Repeat::default();
         self.straining = None;
+        self.idle_time = 0.0;
         self.screen = Screen::Playing;
     }
 
@@ -614,12 +615,14 @@ impl App {
             self.elapsed = 0.0;
             self.since_step = IDLE_AFTER;
             self.straining = None;
+            self.idle_time = 0.0;
             return;
         }
         if input.pressed(Action::Undo) {
             game.undo();
             self.since_step = IDLE_AFTER;
             self.straining = None;
+            self.idle_time = 0.0;
             return;
         }
         if let Some(dir) = self.repeat.poll(input, dt) {
@@ -948,9 +951,16 @@ impl App {
         }
     }
 
+    /// Where the worker faces on screen: as last moved, until they have waited a whole
+    /// [`WAIT_CYCLE`] and turn to the viewer.
+    fn facing(&self) -> Option<Dir> {
+        let g = self.game.as_ref()?;
+        Some(if self.idle_time >= WAIT_CYCLE { Dir::Down } else { g.facing })
+    }
+
     /// Standing still, facing the viewer: a blink and then a tap of the foot every few seconds.
     fn waiting_pose(&self) -> Pose {
-        if self.game.as_ref().is_none_or(|g| g.facing != Dir::Down) {
+        if self.facing() != Some(Dir::Down) {
             return Pose::Stand;
         }
         match self.idle_time % WAIT_CYCLE {
@@ -1028,7 +1038,7 @@ impl App {
                 } else {
                     0.0
                 };
-                s.draw_player(g.facing, pose, lean, x, y);
+                s.draw_player(self.facing().unwrap_or(g.facing), pose, lean, x, y);
             }
         }
     }
