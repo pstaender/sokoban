@@ -283,13 +283,13 @@ const LEGS_FRONT: [&Legs; STRIDE] =
 /// One stride from the side, walking right: the front foot planted and the back one kicked up,
 /// the back leg swinging through under the body, and over again.
 const LEGS_SIDE: [Legs; STRIDE] = [
-    ["....DDMMMMDD....", "KKDDDDDD..DD....", "KK........DD....", "..........KKKK.."],
-    ["......MMMMDD....", "..DDDDDD..DD....", "..KKDD....DD....", "..KK......KKKK.."],
+    [".....DMMMMDD....", "...KKDDDD.DD....", "...KK.....DD....", "..........KKKK.."],
+    ["......MMMMDD....", "....DDDDD.DD....", "...KKDD...DD....", "...KK.....KKKK.."],
     ["......MMMM......", "......DDDD......", "....KKDDDD......", "....KK..KKKK...."],
     ["......MMMM......", "......DDDDDD....", "......DDDDDD....", "......KKKK......"],
-    ["......MMMM......", "......DDDDDD....", "......DDDDDD....", "....KKKKKKKK...."],
-    ["......MMMMDD....", "..DDDDDD..DD....", "..KKDD....DD....", "..KK......KKKK.."],
-    ["..DDDDMMMMDD....", "KK..........DD..", "KK..........DD..", "............KKKK"],
+    ["......MMMM......", "......DDDDDD....", "......DDDDDD....", ".....KKKKKKK...."],
+    ["......MMMMDD....", "....DDDDD.DD....", "...KKDD...DD....", "...KK.....KKKK.."],
+    ["....DDMMMMDD....", "...KK......DD...", "...KK......DD...", "...........KKKK."],
 ];
 /// Legs from the side, standing.
 const LEGS_SIDE_STAND: Legs = ["......MMMM......", "......DDDD......", "......DDDD......", "......KKKKKK...."];
