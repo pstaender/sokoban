@@ -91,7 +91,6 @@ enum Screen {
     Playing,
     Paused,
     Solved,
-    AllSolved,
     Options,
     /// Asking for the player's name after a solved level.
     EnterName,
@@ -452,26 +451,24 @@ impl App {
                     self.screen = Screen::Select;
                     return true;
                 }
-                match self.menu_choice(input, dt, SOLVED_MENU.len()) {
-                    Some(0) => match (self.current + 1..self.levels.len()).find(|&i| !self.solved[i]) {
-                        Some(next) => self.start(next),
-                        None if self.solved.iter().all(|&s| s) => self.screen = Screen::AllSolved,
-                        None => self.screen = Screen::Select,
-                    },
-                    Some(1) => self.start(self.current),
+                let menu = self.solved_menu();
+                match self.menu_choice(input, dt, menu.len()).map(|i| menu[i]) {
+                    // The following level, solved or not.
+                    Some("NEXT LEVEL") => self.start(self.current + 1),
+                    Some("PLAY AGAIN") => self.start(self.current),
                     Some(_) => self.screen = Screen::Select,
                     None => {}
-                }
-            }
-            Screen::AllSolved => {
-                if input.pressed(Action::Confirm) || input.pressed(Action::Back) {
-                    self.screen = Screen::Select;
                 }
             }
             Screen::Options => self.update_options(input, dt),
             Screen::Files => self.update_files(input, dt),
         }
         true
+    }
+
+    /// The solved screen's menu: no next level after the last one.
+    fn solved_menu(&self) -> &'static [&'static str] {
+        if self.current + 1 < self.levels.len() { &SOLVED_MENU } else { &SOLVED_MENU[1..] }
     }
 
     /// Moves the menu highlight with up/down; returns the entry chosen with Enter.
@@ -695,14 +692,17 @@ impl App {
                     Screen::Solved => {
                         let g = self.game.as_ref().expect("solved implies a game");
                         let stats = format!("MOVES {}  PUSHES {}  TIME {}", g.moves, g.pushes, clock(self.elapsed));
-                        let menu = self.menu_lines(&SOLVED_MENU);
+                        let menu = self.menu_lines(self.solved_menu());
+                        let last = self.current + 1 == self.levels.len();
+                        let all = self.solved.iter().all(|&s| s);
+                        let heading = if last && all { "ALL LEVELS SOLVED!" } else { "LEVEL COMPLETE!" };
                         let table = self.score_lines(&g.level().fingerprint(), 5);
                         let place = match self.last_place {
                             Some(p) => format!("BEST SCORES - YOU ARE #{}", p + 1),
                             None => "BEST SCORES".to_string(),
                         };
                         let mut lines = vec![
-                            ("LEVEL COMPLETE!", CGA_MAGENTA),
+                            (heading, CGA_MAGENTA),
                             (stats.as_str(), CGA_WHITE),
                             ("", CGA_WHITE),
                             (place.as_str(), CGA_MAGENTA),
@@ -714,10 +714,6 @@ impl App {
                     }
                     _ => {}
                 }
-            }
-            Screen::AllSolved => {
-                draw_text_centered("ALL LEVELS SOLVED!", 80.0, 2.0, CGA_MAGENTA);
-                draw_text_centered(&format!("PRESS {}", self.hint(&[("ENTER", Action::Confirm)], "")), 120.0, 1.0, CGA_WHITE);
             }
             Screen::Options => self.draw_options(),
             Screen::Scores => self.draw_scores(),
